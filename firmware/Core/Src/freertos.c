@@ -26,6 +26,8 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
+#include "i2c.h"
+#include "imu_lsm6dsv16x.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -158,7 +160,7 @@ void MX_FREERTOS_Init(void) {
 
   /* Create the thread(s) */
   /* definition and creation of UartThread */
-  osThreadDef(UartThread, initUartThread, osPriorityNormal, 0, 512);
+  osThreadDef(UartThread, initUartThread, osPriorityIdle, 0, 512);
   UartThreadHandle = osThreadCreate(osThread(UartThread), NULL);
 
   /* definition and creation of EtherThread */
@@ -190,8 +192,8 @@ __weak void initUartThread(void const * argument)
   /* Infinite loop */
   for(;;)
   {
-
-  printf("Hello World!\n");
+    printf("UART Thread Alive\r\n");
+  // printf("Hello World!\n");
   osDelay(1000);
   }
   /* USER CODE END initUartThread */
@@ -225,10 +227,36 @@ __weak void initEtherThread(void const * argument)
 __weak void initIMUTask(void const * argument)
 {
   /* USER CODE BEGIN initIMUTask */
+  lsm6dsv16x_t imu = {0};
+  printf("Initializing IMU...\r\n");
+  if (!lsm6dsv16x_init(&imu, &hi2c2)) {
+    printf("LSM6DSV16X not found on I2C2\r\n");
+    /* Give the user a chance to see the message */
+    osDelay(1000);
+  } else {
+    printf("LSM6DSV16X ready addr=0x%02X WHO_AM_I=0x%02X\r\n", imu.i2c_addr, imu.who_am_i);
+  }
+
+  osDelay(50);
+
   /* Infinite loop */
   for(;;)
   {
-    osDelay(1);
+    if (!imu.initialized) {
+      printf("IMU not initialized\r\n");
+      osDelay(1000);
+      continue;
+    }
+
+    lsm6dsv16x_sample_t sample = {0};
+    if (lsm6dsv16x_read_sample(&imu, &sample)) {
+      printf("ACC[mg] X:%7.2f Y:%7.2f Z:%7.2f | GYR[dps] X:%7.2f Y:%7.2f Z:%7.2f\r\n",
+             sample.ax_mg, sample.ay_mg, sample.az_mg,
+             sample.gx_dps, sample.gy_dps, sample.gz_dps);
+    } else {
+      printf("IMU read failed\r\n");
+    }
+    osDelay(100);
   }
   /* USER CODE END initIMUTask */
 }

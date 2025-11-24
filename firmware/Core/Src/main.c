@@ -102,6 +102,7 @@ int main(void)
   /* USER CODE END 2 */
 
   /* Call init function for freertos objects (in cmsis_os2.c) */
+  printf("Starting FreeRTOS\r\n");
   MX_FREERTOS_Init();
 
   /* Start scheduler */
