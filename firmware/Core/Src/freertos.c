@@ -1,0 +1,264 @@
+/* USER CODE BEGIN Header */
+/**
+  ******************************************************************************
+  * File Name          : freertos.c
+  * Description        : Code for freertos applications
+  ******************************************************************************
+  * @attention
+  *
+  * Copyright (c) 2025 STMicroelectronics.
+  * All rights reserved.
+  *
+  * This software is licensed under terms that can be found in the LICENSE file
+  * in the root directory of this software component.
+  * If no LICENSE file comes with this software, it is provided AS-IS.
+  *
+  ******************************************************************************
+  */
+/* USER CODE END Header */
+
+/* Includes ------------------------------------------------------------------*/
+#include "FreeRTOS.h"
+#include "task.h"
+#include "main.h"
+#include "cmsis_os.h"
+
+/* Private includes ----------------------------------------------------------*/
+/* USER CODE BEGIN Includes */
+#include <stdio.h>
+/* USER CODE END Includes */
+
+/* Private typedef -----------------------------------------------------------*/
+/* USER CODE BEGIN PTD */
+
+/* USER CODE END PTD */
+
+/* Private define ------------------------------------------------------------*/
+/* USER CODE BEGIN PD */
+
+/* USER CODE END PD */
+
+/* Private macro -------------------------------------------------------------*/
+/* USER CODE BEGIN PM */
+
+/* USER CODE END PM */
+
+/* Private variables ---------------------------------------------------------*/
+/* USER CODE BEGIN Variables */
+
+/* USER CODE END Variables */
+osThreadId UartThreadHandle;
+osThreadId EtherThreadHandle;
+osThreadId IMUTaskHandle;
+osTimerId IMUTImerHandle;
+osTimerId UARTTIMERHandle;
+osTimerId EtherTimerHandle;
+osMutexId IMUStatsHandle;
+osStaticMutexDef_t IMUStatsControlBlock;
+osMutexId ETHStatusHandle;
+osMutexId UARTStatusHandle;
+
+/* Private function prototypes -----------------------------------------------*/
+/* USER CODE BEGIN FunctionPrototypes */
+
+/* USER CODE END FunctionPrototypes */
+
+void initUartThread(void const * argument);
+void initEtherThread(void const * argument);
+void initIMUTask(void const * argument);
+void IMUCallback(void const * argument);
+void UARTCALLBACK(void const * argument);
+void EtherCallback(void const * argument);
+
+extern void MX_LWIP_Init(void);
+void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
+
+/* GetIdleTaskMemory prototype (linked to static allocation support) */
+void vApplicationGetIdleTaskMemory( StaticTask_t **ppxIdleTaskTCBBuffer, StackType_t **ppxIdleTaskStackBuffer, uint32_t *pulIdleTaskStackSize );
+
+/* GetTimerTaskMemory prototype (linked to static allocation support) */
+void vApplicationGetTimerTaskMemory( StaticTask_t **ppxTimerTaskTCBBuffer, StackType_t **ppxTimerTaskStackBuffer, uint32_t *pulTimerTaskStackSize );
+
+/* USER CODE BEGIN GET_IDLE_TASK_MEMORY */
+static StaticTask_t xIdleTaskTCBBuffer;
+static StackType_t xIdleStack[configMINIMAL_STACK_SIZE];
+
+void vApplicationGetIdleTaskMemory( StaticTask_t **ppxIdleTaskTCBBuffer, StackType_t **ppxIdleTaskStackBuffer, uint32_t *pulIdleTaskStackSize )
+{
+  *ppxIdleTaskTCBBuffer = &xIdleTaskTCBBuffer;
+  *ppxIdleTaskStackBuffer = &xIdleStack[0];
+  *pulIdleTaskStackSize = configMINIMAL_STACK_SIZE;
+  /* place for user code */
+}
+/* USER CODE END GET_IDLE_TASK_MEMORY */
+
+/* USER CODE BEGIN GET_TIMER_TASK_MEMORY */
+static StaticTask_t xTimerTaskTCBBuffer;
+static StackType_t xTimerStack[configTIMER_TASK_STACK_DEPTH];
+
+void vApplicationGetTimerTaskMemory( StaticTask_t **ppxTimerTaskTCBBuffer, StackType_t **ppxTimerTaskStackBuffer, uint32_t *pulTimerTaskStackSize )
+{
+  *ppxTimerTaskTCBBuffer = &xTimerTaskTCBBuffer;
+  *ppxTimerTaskStackBuffer = &xTimerStack[0];
+  *pulTimerTaskStackSize = configTIMER_TASK_STACK_DEPTH;
+  /* place for user code */
+}
+/* USER CODE END GET_TIMER_TASK_MEMORY */
+
+/**
+  * @brief  FreeRTOS initialization
+  * @param  None
+  * @retval None
+  */
+void MX_FREERTOS_Init(void) {
+  /* USER CODE BEGIN Init */
+
+  /* USER CODE END Init */
+  /* Create the mutex(es) */
+  /* definition and creation of IMUStats */
+  osMutexStaticDef(IMUStats, &IMUStatsControlBlock);
+  IMUStatsHandle = osMutexCreate(osMutex(IMUStats));
+
+  /* definition and creation of ETHStatus */
+  osMutexDef(ETHStatus);
+  ETHStatusHandle = osMutexCreate(osMutex(ETHStatus));
+
+  /* definition and creation of UARTStatus */
+  osMutexDef(UARTStatus);
+  UARTStatusHandle = osMutexCreate(osMutex(UARTStatus));
+
+  /* USER CODE BEGIN RTOS_MUTEX */
+  /* add mutexes, ... */
+  /* USER CODE END RTOS_MUTEX */
+
+  /* USER CODE BEGIN RTOS_SEMAPHORES */
+  /* add semaphores, ... */
+  /* USER CODE END RTOS_SEMAPHORES */
+
+  /* Create the timer(s) */
+  /* definition and creation of IMUTImer */
+  osTimerDef(IMUTImer, IMUCallback);
+  IMUTImerHandle = osTimerCreate(osTimer(IMUTImer), osTimerPeriodic, NULL);
+
+  /* definition and creation of UARTTIMER */
+  osTimerDef(UARTTIMER, UARTCALLBACK);
+  UARTTIMERHandle = osTimerCreate(osTimer(UARTTIMER), osTimerPeriodic, NULL);
+
+  /* definition and creation of EtherTimer */
+  osTimerDef(EtherTimer, EtherCallback);
+  EtherTimerHandle = osTimerCreate(osTimer(EtherTimer), osTimerPeriodic, NULL);
+
+  /* USER CODE BEGIN RTOS_TIMERS */
+  /* start timers, add new ones, ... */
+  /* USER CODE END RTOS_TIMERS */
+
+  /* USER CODE BEGIN RTOS_QUEUES */
+  /* add queues, ... */
+  /* USER CODE END RTOS_QUEUES */
+
+  /* Create the thread(s) */
+  /* definition and creation of UartThread */
+  osThreadDef(UartThread, initUartThread, osPriorityNormal, 0, 512);
+  UartThreadHandle = osThreadCreate(osThread(UartThread), NULL);
+
+  /* definition and creation of EtherThread */
+  osThreadDef(EtherThread, initEtherThread, osPriorityIdle, 0, 512);
+  EtherThreadHandle = osThreadCreate(osThread(EtherThread), NULL);
+
+  /* definition and creation of IMUTask */
+  osThreadDef(IMUTask, initIMUTask, osPriorityIdle, 0, 512);
+  IMUTaskHandle = osThreadCreate(osThread(IMUTask), NULL);
+
+  /* USER CODE BEGIN RTOS_THREADS */
+  /* add threads, ... */
+  /* USER CODE END RTOS_THREADS */
+
+}
+
+/* USER CODE BEGIN Header_initUartThread */
+/**
+  * @brief  Function implementing the UartThread thread.
+  * @param  argument: Not used
+  * @retval None
+  */
+/* USER CODE END Header_initUartThread */
+__weak void initUartThread(void const * argument)
+{
+  /* init code for LWIP */
+  MX_LWIP_Init();
+  /* USER CODE BEGIN initUartThread */
+  /* Infinite loop */
+  for(;;)
+  {
+
+  printf("Hello World!\n");
+  osDelay(1000);
+  }
+  /* USER CODE END initUartThread */
+}
+
+/* USER CODE BEGIN Header_initEtherThread */
+/**
+* @brief Function implementing the EtherThread thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_initEtherThread */
+__weak void initEtherThread(void const * argument)
+{
+  /* USER CODE BEGIN initEtherThread */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END initEtherThread */
+}
+
+/* USER CODE BEGIN Header_initIMUTask */
+/**
+* @brief Function implementing the IMUTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_initIMUTask */
+__weak void initIMUTask(void const * argument)
+{
+  /* USER CODE BEGIN initIMUTask */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END initIMUTask */
+}
+
+/* IMUCallback function */
+__weak void IMUCallback(void const * argument)
+{
+  /* USER CODE BEGIN IMUCallback */
+
+  /* USER CODE END IMUCallback */
+}
+
+/* UARTCALLBACK function */
+__weak void UARTCALLBACK(void const * argument)
+{
+  /* USER CODE BEGIN UARTCALLBACK */
+
+  /* USER CODE END UARTCALLBACK */
+}
+
+/* EtherCallback function */
+__weak void EtherCallback(void const * argument)
+{
+  /* USER CODE BEGIN EtherCallback */
+
+  /* USER CODE END EtherCallback */
+}
+
+/* Private application code --------------------------------------------------*/
+/* USER CODE BEGIN Application */
+
+/* USER CODE END Application */
+

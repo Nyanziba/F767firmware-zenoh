@@ -1,0 +1,5 @@
+build
+mx.scratch
+!.settings
+# For Visual Studio Code
+.vscode/
