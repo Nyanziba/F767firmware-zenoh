@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package texnitis.telemetry;
+
+message ImuSample {
+  uint64 timestamp_ms = 1;
+  uint32 sequence = 2;
+  float ax_mg = 3;
+  float ay_mg = 4;
+  float az_mg = 5;
+  float gx_dps = 6;
+  float gy_dps = 7;
+  float gz_dps = 8;
+  string source = 9;
+}

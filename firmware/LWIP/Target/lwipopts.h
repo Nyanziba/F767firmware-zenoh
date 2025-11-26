@@ -112,6 +112,16 @@
 /*-----------------------------------------------------------------------------*/
 /* USER CODE BEGIN 1 */
 
+/* Enable socket API for zenoh-pico (requires LWIP_NETCONN) */
+#define LWIP_NETCONN             1
+#define LWIP_SOCKET              1
+#define LWIP_NETDB               1
+#define LWIP_DNS                 1
+#define LWIP_COMPAT_SOCKETS      1
+#define LWIP_TIMEVAL_PRIVATE     0
+#define LWIP_SO_SNDTIMEO         1
+#define LWIP_SO_RCVTIMEO         1
+
 /* USER CODE END 1 */
 
 #ifdef __cplusplus

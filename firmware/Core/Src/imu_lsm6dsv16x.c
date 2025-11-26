@@ -1,5 +1,6 @@
 #include "imu_lsm6dsv16x.h"
 #include <string.h>
+#include <stdio.h>
 
 #define LSM6DSV16X_I2C_TIMEOUT_MS 100U
 
@@ -39,8 +40,8 @@ static HAL_StatusTypeDef lsm6dsv16x_read_reg_blocking(I2C_HandleTypeDef *hi2c, u
 {
     HAL_StatusTypeDef st = HAL_I2C_Mem_Read(hi2c, addr << 1, reg, I2C_MEMADD_SIZE_8BIT, buf, len, LSM6DSV16X_I2C_TIMEOUT_MS);
     if (st != HAL_OK) {
-        printf("I2C Mem Read (blocking) failed reg=0x%02X err=0x%08lX state=%lu mode=%lu\r\n",
-               reg, hi2c->ErrorCode, hi2c->State, hi2c->Mode);
+        printf("I2C Mem Read (blocking) failed reg=0x%02X err=0x%08lX state=%u mode=%u\r\n",
+               reg, hi2c->ErrorCode, (unsigned int)hi2c->State, (unsigned int)hi2c->Mode);
     }
     return st;
 }
@@ -53,11 +54,11 @@ static HAL_StatusTypeDef lsm6dsv16x_read_reg(I2C_HandleTypeDef *hi2c, uint8_t ad
         if (st == HAL_OK) {
             return HAL_OK;
         }
-        printf("I2C Mem Read wait failed reg=0x%02X err=0x%08lX state=%lu mode=%lu (fallback to blocking)\r\n",
-               reg, hi2c->ErrorCode, hi2c->State, hi2c->Mode);
+        printf("I2C Mem Read wait failed reg=0x%02X err=0x%08lX state=%u mode=%u (fallback to blocking)\r\n",
+               reg, hi2c->ErrorCode, (unsigned int)hi2c->State, (unsigned int)hi2c->Mode);
     } else {
-        printf("I2C Mem Read start failed reg=0x%02X err=0x%08lX state=%lu mode=%lu (fallback to blocking)\r\n",
-               reg, hi2c->ErrorCode, hi2c->State, hi2c->Mode);
+        printf("I2C Mem Read start failed reg=0x%02X err=0x%08lX state=%u mode=%u (fallback to blocking)\r\n",
+               reg, hi2c->ErrorCode, (unsigned int)hi2c->State, (unsigned int)hi2c->Mode);
     }
 
     /* Blocking fallback to get data and more diagnostics */
@@ -71,18 +72,18 @@ static HAL_StatusTypeDef lsm6dsv16x_write_reg(I2C_HandleTypeDef *hi2c, uint8_t a
         if (st == HAL_OK) {
             return HAL_OK;
         }
-        printf("I2C Mem Write wait failed reg=0x%02X err=0x%08lX state=%lu mode=%lu (fallback to blocking)\r\n",
-               reg, hi2c->ErrorCode, hi2c->State, hi2c->Mode);
+        printf("I2C Mem Write wait failed reg=0x%02X err=0x%08lX state=%u mode=%u (fallback to blocking)\r\n",
+               reg, hi2c->ErrorCode, (unsigned int)hi2c->State, (unsigned int)hi2c->Mode);
     } else {
-        printf("I2C Mem Write start failed reg=0x%02X err=0x%08lX state=%lu mode=%lu (fallback to blocking)\r\n",
-               reg, hi2c->ErrorCode, hi2c->State, hi2c->Mode);
+        printf("I2C Mem Write start failed reg=0x%02X err=0x%08lX state=%u mode=%u (fallback to blocking)\r\n",
+               reg, hi2c->ErrorCode, (unsigned int)hi2c->State, (unsigned int)hi2c->Mode);
     }
 
     /* Blocking fallback */
     HAL_StatusTypeDef st = HAL_I2C_Mem_Write(hi2c, addr << 1, reg, I2C_MEMADD_SIZE_8BIT, &value, 1, LSM6DSV16X_I2C_TIMEOUT_MS);
     if (st != HAL_OK) {
-        printf("I2C Mem Write (blocking) failed reg=0x%02X err=0x%08lX state=%lu mode=%lu\r\n",
-               reg, hi2c->ErrorCode, hi2c->State, hi2c->Mode);
+        printf("I2C Mem Write (blocking) failed reg=0x%02X err=0x%08lX state=%u mode=%u\r\n",
+               reg, hi2c->ErrorCode, (unsigned int)hi2c->State, (unsigned int)hi2c->Mode);
     }
     return st;
 }
@@ -164,18 +165,18 @@ bool lsm6dsv16x_init(lsm6dsv16x_t *imu, I2C_HandleTypeDef *hi2c)
 
 bool lsm6dsv16x_read_sample(lsm6dsv16x_t *imu, lsm6dsv16x_sample_t *out)
 {
-    printf("Reading IMU sample...\r\n");
+    // printf("Reading IMU sample...\r\n");
     if (imu == NULL || out == NULL || !imu->initialized) {
         return false;
     }
 
     uint8_t raw_gyro[6] = {0};
     uint8_t raw_accel[6] = {0};
-    uint8_t status = 0;
+    // uint8_t status = 0;
 
-    if (lsm6dsv16x_read_reg(imu->hi2c, imu->i2c_addr, LSM6DSV16X_REG_STATUS, &status, 1) == HAL_OK) {
-        printf("STATUS_REG=0x%02X\r\n", status);
-    }
+    // if (lsm6dsv16x_read_reg(imu->hi2c, imu->i2c_addr, LSM6DSV16X_REG_STATUS, &status, 1) == HAL_OK) {
+    //     printf("STATUS_REG=0x%02X\r\n", status);
+    // }
 
     if (lsm6dsv16x_read_reg(imu->hi2c, imu->i2c_addr, LSM6DSV16X_REG_OUTX_L_G, raw_gyro, sizeof(raw_gyro)) != HAL_OK) {
         
@@ -188,9 +189,9 @@ bool lsm6dsv16x_read_sample(lsm6dsv16x_t *imu, lsm6dsv16x_sample_t *out)
         return false;
     }
 
-    printf("RAW GYR: %02X %02X %02X %02X %02X %02X | RAW ACC: %02X %02X %02X %02X %02X %02X\r\n",
-           raw_gyro[0], raw_gyro[1], raw_gyro[2], raw_gyro[3], raw_gyro[4], raw_gyro[5],
-           raw_accel[0], raw_accel[1], raw_accel[2], raw_accel[3], raw_accel[4], raw_accel[5]);
+    // printf("RAW GYR: %02X %02X %02X %02X %02X %02X | RAW ACC: %02X %02X %02X %02X %02X %02X\r\n",
+    //        raw_gyro[0], raw_gyro[1], raw_gyro[2], raw_gyro[3], raw_gyro[4], raw_gyro[5],
+    //        raw_accel[0], raw_accel[1], raw_accel[2], raw_accel[3], raw_accel[4], raw_accel[5]);
 
     int16_t gx_raw = (int16_t)((raw_gyro[1] << 8) | raw_gyro[0]);
     int16_t gy_raw = (int16_t)((raw_gyro[3] << 8) | raw_gyro[2]);

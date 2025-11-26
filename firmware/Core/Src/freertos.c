@@ -26,8 +26,15 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
+#include <string.h>
+#include <errno.h>
 #include "i2c.h"
 #include "imu_lsm6dsv16x.h"
+#include "lwip.h"
+#include "lwip/netif.h"
+#include "lwip/sockets.h"
+#include "lwip/ip_addr.h"
+#include "zenoh-pico.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -37,6 +44,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+
+#define TCP_TEST_PORT           7447
+#define TCP_TEST_REMOTE_IP      "192.168.21.100"
 
 /* USER CODE END PD */
 
@@ -49,8 +59,10 @@
 /* USER CODE BEGIN Variables */
 
 /* USER CODE END Variables */
+extern struct netif gnetif;
 osThreadId UartThreadHandle;
 osThreadId EtherThreadHandle;
+osThreadId TcpTestThreadHandle;
 osThreadId IMUTaskHandle;
 osTimerId IMUTImerHandle;
 osTimerId UARTTIMERHandle;
@@ -62,6 +74,9 @@ osMutexId UARTStatusHandle;
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
+static void lwip_init_once(void);
+static void wait_for_link_up(void);
+void tcp_test_task(void const * argument);
 
 /* USER CODE END FunctionPrototypes */
 
@@ -167,6 +182,11 @@ void MX_FREERTOS_Init(void) {
   osThreadDef(EtherThread, initEtherThread, osPriorityIdle, 0, 512);
   EtherThreadHandle = osThreadCreate(osThread(EtherThread), NULL);
 
+  /* definition and creation of TcpTestThread */
+  /* TCP connect + DNS parsing needs more stack than the default. */
+  osThreadDef(TcpTestThread, tcp_test_task, osPriorityIdle, 0, 6144);
+  TcpTestThreadHandle = osThreadCreate(osThread(TcpTestThread), NULL);
+
   /* definition and creation of IMUTask */
   osThreadDef(IMUTask, initIMUTask, osPriorityIdle, 0, 512);
   IMUTaskHandle = osThreadCreate(osThread(IMUTask), NULL);
@@ -187,7 +207,7 @@ void MX_FREERTOS_Init(void) {
 __weak void initUartThread(void const * argument)
 {
   /* init code for LWIP */
-  MX_LWIP_Init();
+  lwip_init_once();
   /* USER CODE BEGIN initUartThread */
   /* Infinite loop */
   for(;;)
@@ -215,6 +235,93 @@ __weak void initEtherThread(void const * argument)
     osDelay(1);
   }
   /* USER CODE END initEtherThread */
+}
+
+/* USER CODE BEGIN Header_tcp_test_task */
+/**
+* @brief Function implementing a simple TCP client in place of Zenoh.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_tcp_test_task */
+void tcp_test_task(void const * argument)
+{
+  /* USER CODE BEGIN tcp_test_task */
+  lwip_init_once();
+  wait_for_link_up();
+
+  printf("tcp test: creating socket\r\n");
+  int s = socket(AF_INET, SOCK_STREAM, 0);
+  if (s < 0) {
+    printf("tcp test: socket() failed (%d)\r\n", errno);
+    vTaskDelete(NULL);
+  }
+
+  struct sockaddr_in addr = {0};
+  addr.sin_family = AF_INET;
+  addr.sin_port = PP_HTONS(TCP_TEST_PORT);              /* host side port */
+  addr.sin_addr.s_addr = ipaddr_addr(TCP_TEST_REMOTE_IP);
+
+  int ret = connect(s, (struct sockaddr *)&addr, sizeof(addr));
+  printf("tcp test: connect ret = %d\r\n", ret);
+  if (ret == 0) {
+    const char msg[] = "HELLO FROM STM32\r\n";
+    int sent = send(s, msg, sizeof(msg) - 1, 0);
+    printf("tcp test: sent %d bytes\r\n", sent);
+  }
+
+  closesocket(s);
+
+  /* Maintain a persistent zenoh session with reconnect on failure. */
+  for (;;) {
+    z_owned_config_t config;
+    if (z_config_default(&config) < 0) {
+      printf("zenoh: z_config_default failed\r\n");
+      osDelay(1000);
+      continue;
+    }
+
+    if (zp_config_insert(z_config_loan_mut(&config), Z_CONFIG_MODE_KEY, "client") < 0) {
+      printf("zenoh: config insert mode failed\r\n");
+      z_drop(z_config_move(&config));
+      osDelay(1000);
+      continue;
+    }
+
+    if (zp_config_insert(z_config_loan_mut(&config), Z_CONFIG_CONNECT_KEY, "tcp/192.168.21.100:7447") < 0) {
+      printf("zenoh: config insert locator failed\r\n");
+      z_drop(z_config_move(&config));
+      osDelay(1000);
+      continue;
+    }
+
+    z_owned_session_t session;
+    int8_t zres = z_open(&session, z_config_move(&config), NULL);
+    printf("zenoh: z_open = %d\r\n", zres);
+    if (zres < 0) {
+      osDelay(2000);
+      continue;
+    }
+
+    z_result_t read_res = zp_start_read_task(z_loan_mut(session), NULL);
+    z_result_t lease_res = zp_start_lease_task(z_loan_mut(session), NULL);
+    if (read_res < 0 || lease_res < 0) {
+      printf("zenoh: start tasks failed (read=%d lease=%d)\r\n", (int)read_res, (int)lease_res);
+      z_drop(z_move(session));
+      osDelay(2000);
+      continue;
+    }
+
+    printf("zenoh: session established and running\r\n");
+    while (netif_is_up(&gnetif) && netif_is_link_up(&gnetif)) {
+      osDelay(5000);
+    }
+
+    printf("zenoh: link down, dropping session\r\n");
+    z_drop(z_move(session));
+    osDelay(1000);
+  }
+  /* USER CODE END tcp_test_task */
 }
 
 /* USER CODE BEGIN Header_initIMUTask */
@@ -250,9 +357,9 @@ __weak void initIMUTask(void const * argument)
 
     lsm6dsv16x_sample_t sample = {0};
     if (lsm6dsv16x_read_sample(&imu, &sample)) {
-      printf("ACC[mg] X:%7.2f Y:%7.2f Z:%7.2f | GYR[dps] X:%7.2f Y:%7.2f Z:%7.2f\r\n",
-             sample.ax_mg, sample.ay_mg, sample.az_mg,
-             sample.gx_dps, sample.gy_dps, sample.gz_dps);
+      // printf("ACC[mg] X:%7.2f Y:%7.2f Z:%7.2f | GYR[dps] X:%7.2f Y:%7.2f Z:%7.2f\r\n",
+      //        sample.ax_mg, sample.ay_mg, sample.az_mg,
+      //        sample.gx_dps, sample.gy_dps, sample.gz_dps);
     } else {
       printf("IMU read failed\r\n");
     }
@@ -287,6 +394,41 @@ __weak void EtherCallback(void const * argument)
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
+static void lwip_init_once(void)
+{
+  printf("Initializing LWIP...\r\n");
+  static uint8_t lwip_started = 0;
+  uint8_t need_init = 0;
+
+  taskENTER_CRITICAL();
+  if (!lwip_started) {
+    lwip_started = 1;
+    need_init = 1;
+  }
+  taskEXIT_CRITICAL();
+
+  if (need_init) {
+    printf("Starting LWIP stack...\r\n");
+    MX_LWIP_Init();
+  }
+}
+
+static void wait_for_link_up(void)
+{
+  printf("Waiting for network link to be up...\r\n");
+  uint32_t last_log = HAL_GetTick();
+  while (1) {
+    if (netif_is_up(&gnetif) && netif_is_link_up(&gnetif)) {
+      printf("Link is up\r\n");
+      return;
+    }
+    /* Print a keep-alive log every second to show we are waiting. */
+    if ((HAL_GetTick() - last_log) >= 1000U) {
+      last_log = HAL_GetTick();
+      printf("Link down, waiting...\r\n");
+    }
+    osDelay(50);
+  }
+}
 
 /* USER CODE END Application */
-
