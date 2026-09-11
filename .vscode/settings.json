@@ -1,0 +1,10 @@
+{
+    "cmake.sourceDirectory": "/Users/nyanziba/hobby/01_competitions/texnitis/F767firmware-zenoh/firmware",
+    "cmake.cmakePath": "cube-cmake",
+    "cmake.configureArgs": [
+        "-DCMAKE_COMMAND=cube-cmake"
+    ],
+    "cmake.preferredGenerators": [
+        "Ninja"
+    ]
+}

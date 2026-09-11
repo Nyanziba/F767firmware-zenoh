@@ -43,6 +43,9 @@ set(WITH_FREERTOS_LWIP ON CACHE BOOL "" FORCE)
 set(WITH_FREERTOS_PLUS_TCP OFF CACHE BOOL "" FORCE)
 set(WITH_ZEPHYR OFF CACHE BOOL "" FORCE)
 set(CHECK_THREADS OFF CACHE STRING "" FORCE)
+# Reduce zenoh-pico buffer sizes for MCU memory constraints
+set(BATCH_UNICAST_SIZE 2048 CACHE STRING "" FORCE)
+set(FRAG_MAX_SIZE 4096 CACHE STRING "" FORCE)
 add_subdirectory(Lib/zenoh-pico)
 if(TARGET zenohpico_static)
     target_include_directories(zenohpico_static PUBLIC

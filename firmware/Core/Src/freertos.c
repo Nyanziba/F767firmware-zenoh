@@ -47,6 +47,7 @@
 
 #define TCP_TEST_PORT           7447
 #define TCP_TEST_REMOTE_IP      "192.168.21.100"
+#define ENABLE_TCP_TEST         0   /* Set to 1 to run the raw TCP hello test */
 
 /* USER CODE END PD */
 
@@ -250,6 +251,7 @@ void tcp_test_task(void const * argument)
   lwip_init_once();
   wait_for_link_up();
 
+#if ENABLE_TCP_TEST
   printf("tcp test: creating socket\r\n");
   int s = socket(AF_INET, SOCK_STREAM, 0);
   if (s < 0) {
@@ -271,6 +273,7 @@ void tcp_test_task(void const * argument)
   }
 
   closesocket(s);
+#endif /* ENABLE_TCP_TEST */
 
   /* Maintain a persistent zenoh session with reconnect on failure. */
   for (;;) {
@@ -313,10 +316,30 @@ void tcp_test_task(void const * argument)
     }
 
     printf("zenoh: session established and running\r\n");
-    while (netif_is_up(&gnetif) && netif_is_link_up(&gnetif)) {
-      osDelay(5000);
+    /* Declare a publisher once per session. */
+    z_view_keyexpr_t key;
+    z_view_keyexpr_from_str(&key, "demo/f767/hello");
+    z_owned_publisher_t pub = {0};
+    if (z_declare_publisher(z_loan_mut(session), &pub, z_loan(key), NULL) < 0) {
+      printf("zenoh: declare publisher failed\r\n");
+      z_drop(z_move(session));
+      osDelay(2000);
+      continue;
     }
 
+    /* Periodically publish a heartbeat. */
+    while (netif_is_up(&gnetif) && netif_is_link_up(&gnetif)) {
+      z_owned_bytes_t payload;
+      z_bytes_from_static_str(&payload, "hello from stm32");
+      z_result_t put_res = z_publisher_put(z_loan(pub), z_bytes_move(&payload), NULL);
+      printf("zenoh: put => %d\r\n", (int)put_res);
+      if (put_res < 0) {
+        break;
+      }
+      osDelay(1000);
+    }
+
+    z_drop(z_move(pub));
     printf("zenoh: link down, dropping session\r\n");
     z_drop(z_move(session));
     osDelay(1000);
